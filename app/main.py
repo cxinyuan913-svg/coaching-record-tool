@@ -14,6 +14,7 @@ from app.routers import (
     adjustments,
     booking,
     booking_parser,
+    calendar_sync as calendar_sync_router,
     integrations,
     lessons,
     packages,
@@ -61,6 +62,7 @@ app.include_router(booking_parser.router)
 app.include_router(venue_travel_times.router)
 app.include_router(slot_search.router)
 app.include_router(settings.router)
+app.include_router(calendar_sync_router.router)
 
 # 外部助理（MCP）：OAuth 授權端點與中繼資料、POST /mcp 端點（見 app/mcp_server.py）
 app.include_router(mcp_auth.router)

@@ -100,6 +100,16 @@
       width: 100%;
       margin-top: 10px;
     }
+    .calendar-sync-body {
+      font-size: 13px;
+      line-height: 1.7;
+      color: var(--text-secondary, #52514e);
+    }
+    .calendar-sync-subtitle {
+      margin-top: 10px;
+      font-weight: bold;
+      color: var(--text-primary, #0b0b0b);
+    }
   </style>
 </head>
 <body>
@@ -184,11 +194,20 @@
         <tbody id="unpaid-table-body"></tbody>
       </table>
     </div>
+
+    <div class="chart-section viz-root" id="calendar-sync-section">
+      <div class="chart-header">
+        <h2>Google 行事曆同步</h2>
+        <button class="secondary" id="calendar-sync-run" style="display: none">立即同步</button>
+      </div>
+      <div id="calendar-sync-body" class="calendar-sync-body">讀取中…</div>
+    </div>
   </main>
 
   <div class="chart-tooltip" id="chart-tooltip"></div>
 
   <script src="/static/js/common.js"></script>
   <script src="/static/js/dashboard.js"></script>
+  <script src="/static/js/calendar_sync.js"></script>
 </body>
 </html>
