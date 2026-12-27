@@ -20,6 +20,13 @@ os.environ["SESSION_SECRET_FILE"] = os.path.join(_tmp_dir, "session_secret.txt")
 os.environ["INTEGRATION_TOKEN_DIR"] = _tmp_dir
 os.environ["MCP_API_TOKEN_FILE"] = os.path.join(_tmp_dir, "mcp_api_token.txt")
 os.environ["BANK_INFO_FILE"] = os.path.join(_tmp_dir, "bank_info.txt")
+# Google 行事曆同步：測試一律 off、金鑰路徑指到不存在的暫存檔，絕不連線真的行事曆
+# （另外 app/calendar_sync/config.py 看到 DATABASE_URL 就拒絕建立真的連線）。
+# 測試裡用 app.calendar_sync.client.FakeCalendarClient（記憶體假行事曆）。
+os.environ["CALENDAR_SYNC_MODE"] = "off"
+os.environ["GOOGLE_SERVICE_ACCOUNT_FILE"] = os.path.join(_tmp_dir, "google_service_account.json")
+os.environ.pop("GOOGLE_CALENDAR_ID", None)
+os.environ.pop("GOOGLE_CALENDAR_TEST_ID", None)
 
 TEST_PASSWORD = "test-password-123"
 
