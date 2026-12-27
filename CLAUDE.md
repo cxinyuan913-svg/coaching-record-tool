@@ -26,6 +26,7 @@ https://admin.badmintonlemon.com
 
 ### 進行中
 - 無特定主線，以維運與實際使用回饋驅動的小幅調整為主
+- MCP 端點（外部助理 Grok Bot 直接操作後台）：已在 `feature/mcp` 分支實作、尚未部署，見 `MCP.md`
 
 ### 規劃中（尚未動工）
 - 公開教練網站與 LINE 官方帳號整合：缺口分析見 `STATUS.md` 第 10 節

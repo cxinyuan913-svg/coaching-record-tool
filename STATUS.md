@@ -23,7 +23,7 @@
 
 - SQLite 單檔 `coaching.db`，放在 **VPS 主機上的專案目錄**，以 bind mount 掛進容器 `/app/coaching.db`。
 - **重新部署不會掉資料**：資料庫與所有密鑰檔都在主機上，容器重建只換程式。
-- 同樣以 bind mount 掛入、容器重建需保留的檔案：`booking_api_token.txt`、`public_booking_api_token.txt`、`discord_webhook_url.txt`、`scheduler_state.json`、`admin_password_hash.txt`、`session_secret.txt`、`bank_info.txt`。
+- 同樣以 bind mount 掛入、容器重建需保留的檔案：`booking_api_token.txt`、`public_booking_api_token.txt`、`discord_webhook_url.txt`、`scheduler_state.json`、`admin_password_hash.txt`、`session_secret.txt`、`bank_info.txt`、`mcp_api_token.txt`（2026-12 新增，見 `MCP.md`）。
 - ⚠️ 這些檔案**掛載前必須已存在於主機**，否則 Docker 會當成資料夾建立，導致啟動失敗或寫入錯位置。
 
 ### 備份
@@ -55,6 +55,7 @@
 | 公開路徑 | `/login.html`、`/api/auth/login`、`/api/auth/logout`、`/api/health`、`/static/favicon.svg` | ❌ |
 | 公開前綴 | `/static/css/`（登入頁需要樣式） | ❌ |
 | 公開前綴 | `/api/integrations/` | ❌ 改用 Bearer Token（見 §6） |
+| MCP（2026-12 新增） | `/mcp`、`/oauth/*`、`/.well-known/oauth-*` | ❌ 改用 MCP 自己的 OAuth 2.1／備案 Bearer Token（見 `MCP.md`） |
 | 其他全部 | 所有頁面、所有 `/api/*` | ✅ |
 
 ### ⚠️ `/docs` 沒有關閉
@@ -65,7 +66,7 @@ FastAPI 預設的 `/docs`、`/redoc`、`/openapi.json` **未停用**。它們不
 
 ## 3. 資料表
 
-共 **10 張表**（`app/models.py`）。
+共 **10 張表**（`app/models.py`）。2026-12 另加 MCP 用的 3 張：`mcp_oauth_clients`、`mcp_oauth_tokens`、`mcp_audit_log`（見 `MCP.md`），啟動時 `create_all` 自動建立。
 
 > **筆數說明**：以下筆數取自**本機開發用的 `coaching.db`，最後修改於 2026-09-29**（上雲端當天的快照）。線上正式資料庫在 VPS 上，筆數已不同。要確切數字需在 VPS 上查。
 

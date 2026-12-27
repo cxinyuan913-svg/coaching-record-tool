@@ -18,6 +18,8 @@ services:
       - ./admin_password_hash.txt:/app/admin_password_hash.txt
       - ./session_secret.txt:/app/session_secret.txt
       - ./bank_info.txt:/app/bank_info.txt
+      # MCP 端點（外部助理）的備案 Bearer Token，見 MCP.md；啟動前要先 touch 並 chown 1000:1000
+      - ./mcp_api_token.txt:/app/mcp_api_token.txt
 
   caddy:
     image: caddy:2-alpine

@@ -169,8 +169,17 @@ nano bank_info.txt   # 貼上匯款資訊（例如「匯款資訊：」「XX銀�
 chown 1000:1000 bank_info.txt
 ```
 
+2026-12 起多一個 `mcp_api_token.txt`（外部助理 MCP 端點的備案 token，見 `MCP.md`）。
+不用從本機帶上去，在 VPS 上建一個空檔即可，app 啟動時會自動產生內容：
+
+```bash
+cd ~/coaching-record-tool
+touch mcp_api_token.txt
+chown 1000:1000 mcp_api_token.txt
+```
+
 要換密碼時，在 VPS 上執行（不用重開容器，下一次登入就生效，所有裝置
-都要重新登入）：
+都要重新登入；MCP 的 OAuth 授權不受影響，要撤銷請用 `python -m app.mcp_admin`）：
 
 ```bash
 docker compose -f docker-compose.cloud.yml exec coaching-record-tool python -m app.set_password
@@ -233,7 +242,8 @@ Desktop 直接開 `https://admin.badmintonlemon.com/api/integrations/venue-sched
 # （容器預設是 1000，可以用這行確認）
 docker compose -f docker-compose.cloud.yml exec coaching-record-tool id appuser
 sudo chown 1000:1000 coaching.db booking_api_token.txt public_booking_api_token.txt \
-    discord_webhook_url.txt scheduler_state.json admin_password_hash.txt session_secret.txt bank_info.txt
+    discord_webhook_url.txt scheduler_state.json admin_password_hash.txt session_secret.txt bank_info.txt \
+    mcp_api_token.txt
 
 # 方法二：改用 root 執行（單人小工具、機器只有你在用，風險可接受的話
 # 這樣最省事）——把 Dockerfile 裡 `RUN useradd --create-home appuser` 跟
