@@ -12,15 +12,16 @@
 """
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
-from typing import Callable
+from typing import Callable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.orm import Session
 
 from app import models, schemas
 from app.booking_parser.slot_search import SlotSearchNotAllowed, SlotSearchRequest, search_slots
-from app.models import LessonStatus, PackageStatus
-from app.routers import booking, packages, stats, venues
+from app.models import AdjustmentType, BookingStatus, LessonStatus, PackageStatus, PaymentStatus, Tier
+from app.package_logic import OCCUPYING_STATUSES, describe_lesson_time, find_overlapping_lesson
+from app.routers import adjustments, booking, packages, stats, students, venues
 from app.routers import lessons as lessons_router
 from app.timeutil import now_taipei
 
@@ -88,6 +89,16 @@ def _get(db: Session, model, obj_id: int, label: str):
     if obj is None:
         raise McpToolError(f"{label}不存在（id={obj_id}）")
     return obj
+
+
+def _ensure_no_overlap(db: Session, day: date, start: time, duration: int, exclude_lesson_id: int | None = None):
+    """MCP 一律檢查教練時段重疊（不分場館），跟批次排課、請假順延用的是同一個函式。"""
+    existing = find_overlapping_lesson(db, day, start, duration, exclude_lesson_id=exclude_lesson_id)
+    if existing is not None:
+        raise McpToolError(
+            f"{day.isoformat()} {start:%H:%M} 起 {duration} 分鐘跟 {existing.student.name} "
+            f"{describe_lesson_time(existing)} 的課重疊（課程 id={existing.id}），沒有建立或修改任何資料"
+        )
 
 
 # ======================= 唯讀工具 =======================
@@ -310,3 +321,327 @@ def revenue_stats(db: Session, args: NoArgs):
         "paid_by_student": stats.revenue_by_student(db),
         "unpaid_by_student": stats.unpaid_by_student(db),
     }
+
+
+# ======================= 寫入工具（全部留紀錄、沒有刪除） =======================
+
+
+class CreateStudentArgs(Args):
+    name: str = Field(min_length=1, max_length=100)
+    contact: str | None = Field(None, max_length=200, description="聯絡方式（LINE、電話等）")
+    note: str | None = None
+    tier: Tier = Field(Tier.NEW, description="身份別，影響單堂課預設價格：new（新生）／friend（朋友）／regular（熟客）")
+
+
+@tool(
+    "create_student",
+    "新增學生",
+    "新增一位學生。同名學生已存在時仍會建立，但回傳 same_name_students 提醒，請先確認是不是同一人。",
+    CreateStudentArgs,
+    write=True,
+)
+def create_student(db: Session, args: CreateStudentArgs):
+    same_name = db.query(models.Student).filter(models.Student.name == args.name).all()
+    created = students.create_student(schemas.StudentCreate(**args.model_dump()), db)
+    return {
+        "student": schemas.StudentOut.model_validate(created),
+        "same_name_students": [schemas.StudentOut.model_validate(s) for s in same_name],
+    }
+
+
+MAX_SESSIONS = 52  # 跟網頁批次排課一樣，純粹防手滑
+
+
+class CreatePackageArgs(Args):
+    student_id: int
+    name: str = Field(min_length=1, max_length=100, description="套組名稱，例如「8 堂課程」")
+    session_duration: int = Field(ge=15, le=480, description="每堂標準時長（分鐘）")
+    coach_fee_per_hour: float = Field(ge=0, description="每小時教練費")
+    venue_fee_per_hour: float = Field(0, ge=0, description="每小時場地費（代收代付）")
+    purchased_date: date = Field(description="付費／購買日期")
+    recur_start_time: time = Field(description="預設上課開始時間 HH:MM（sessions 沒指定時間的堂用這個）")
+    default_venue_id: int
+    payment_status: PaymentStatus = PaymentStatus.UNPAID
+    sessions: list[schemas.PackageSession] = Field(
+        [], max_length=MAX_SESSIONS, description="每堂各自的日期＋開始時間；有給就優先用這個"
+    )
+    session_dates: list[date] = Field(
+        [], max_length=MAX_SESSIONS, description="上課日期清單（時間都用 recur_start_time）；堂數＝日期數"
+    )
+    total_sessions: int | None = Field(
+        None, ge=1, le=MAX_SESSIONS,
+        description="只在 sessions／session_dates 都沒給時使用：臨時約時間，先開額度、之後用 add_package_lesson 逐堂排",
+    )
+
+
+@tool(
+    "create_package",
+    "建立套組",
+    "建立課程套組並一次排好每一堂（從套組扣堂）。一定會檢查每堂是否跟既有課程時段重疊，"
+    "只要有一堂撞課就整個套組都不建立。sessions／session_dates 都不給、改給 total_sessions，"
+    "就是「臨時約時間」套組：先開額度，之後用 add_package_lesson 逐堂排。",
+    CreatePackageArgs,
+    write=True,
+)
+def create_package(db: Session, args: CreatePackageArgs):
+    payload = schemas.PackageCreate(**args.model_dump(), check_conflicts=True)
+    created = packages.create_package(payload, db)
+    return get_package(db, PackageIdArgs(package_id=created.id))
+
+
+class AddPackageLessonArgs(Args):
+    package_id: int
+    date: date
+    start_time: time
+    duration: int | None = Field(None, ge=15, le=480, description="不給就用套組標準時長")
+    venue_id: int | None = Field(None, description="不給就用套組預設場館")
+
+
+@tool(
+    "add_package_lesson",
+    "排一堂套組課",
+    "在既有套組底下排一堂課（佔用一堂套組額度；金額、收款狀態跟著套組）。"
+    "會檢查時段重疊，也會檢查套組是否還有可排的額度（available_sessions）。",
+    AddPackageLessonArgs,
+    write=True,
+)
+def add_package_lesson(db: Session, args: AddPackageLessonArgs):
+    package = _get(db, models.Package, args.package_id, "套組")
+    duration = args.duration or package.session_duration
+    _ensure_no_overlap(db, args.date, args.start_time, duration)
+    created = lessons_router.create_lesson(
+        schemas.LessonCreate(
+            student_id=package.student_id,
+            venue_id=args.venue_id or package.default_venue_id,
+            date=args.date,
+            start_time=args.start_time,
+            duration=duration,
+            package_id=package.id,
+        ),
+        db,
+    )
+    return {
+        "lesson": lesson_dict(db.get(models.Lesson, created.id)),
+        "package": packages.get_package(package.id, db),
+    }
+
+
+class CreateSingleLessonsArgs(Args):
+    student_id: int
+    venue_id: int
+    dates: list[date] = Field(min_length=1, max_length=MAX_SESSIONS, description="一天或多天，同一個時段")
+    start_time: time
+    duration: int = Field(ge=15, le=480, description="分鐘")
+    headcount: int = Field(1, ge=1, le=20)
+    revenue_amount: float | None = Field(
+        None, ge=0, description="每堂教練費；不給就依學生身份別與人數查價目表"
+    )
+    venue_fee_amount: float = Field(0, ge=0, description="每堂場地費")
+
+
+@tool(
+    "create_single_lessons",
+    "建立單堂課",
+    "建立單堂收費的課（不掛套組、不扣堂），可一次建立多天、同一時段。一律建成未收款。"
+    "任何一天撞課就整批都不建立，並列出撞到哪幾天。",
+    CreateSingleLessonsArgs,
+    write=True,
+)
+def create_single_lessons(db: Session, args: CreateSingleLessonsArgs):
+    result = lessons_router.create_lessons_batch(schemas.LessonBatchCreate(**args.model_dump()), db)
+    return {
+        "created": result.created,
+        "lessons": [lesson_dict(db.get(models.Lesson, l.id)) for l in result.lessons],
+    }
+
+
+# 欄位名稱 date 會在類別內遮住 date 型別，後面的欄位改用別名
+_Date = date
+_Time = time
+
+
+class UpdateLessonArgs(Args):
+    lesson_id: int
+    date: _Date | None = None
+    start_time: _Time | None = None
+    duration: int | None = Field(None, ge=15, le=480)
+    venue_id: int | None = None
+    headcount: int | None = Field(None, ge=1, le=20)
+    status: LessonStatus | None = Field(
+        None, description="scheduled（排定）／completed（已上完）／leave（請假）／cancelled（取消）"
+    )
+    makeup_date: _Date | None = Field(
+        None, description="只在把套組課改成 leave 時使用：順延堂日期；不給就排在套組最後一堂的下一週"
+    )
+    makeup_start_time: _Time | None = Field(None, description="同上，順延堂開始時間；不給就用套組預設時間")
+
+
+_LESSON_FIELDS = ("date", "start_time", "duration", "venue_id", "headcount")
+
+
+@tool(
+    "update_lesson",
+    "修改課程",
+    "修改一堂課的日期、時間、時長、場館、人數或狀態。改時間或從取消改回排定時，會檢查時段重疊。"
+    "套組課改成 leave（請假）會自動補一堂順延課，回傳 leave_lesson 與新建的 makeup_lesson；"
+    "順延時段撞課時會回錯誤，請帶 makeup_date／makeup_start_time 重試。"
+    "已經請假的課不能改回其他狀態（會刪除順延堂），請教練在網頁處理。收款請用 mark_paid。",
+    UpdateLessonArgs,
+    write=True,
+)
+def update_lesson(db: Session, args: UpdateLessonArgs):
+    lesson = _get(db, models.Lesson, args.lesson_id, "課程")
+    changes = {k: getattr(args, k) for k in _LESSON_FIELDS if getattr(args, k) is not None}
+    new_status = args.status or lesson.status
+    has_makeup_args = args.makeup_date is not None or args.makeup_start_time is not None
+
+    if not changes and args.status is None:
+        raise McpToolError("沒有要修改的欄位")
+    if lesson.status == LessonStatus.LEAVE and new_status != LessonStatus.LEAVE:
+        raise McpToolError(
+            "這堂已經請假；改回其他狀態會刪除它衍生的順延堂，MCP 不提供這個操作，請教練在網頁上處理"
+        )
+    if args.venue_id is not None:
+        _get(db, models.Venue, args.venue_id, "場館")
+
+    # 套組課請假：走既有的請假順延流程
+    if lesson.package_id is not None and new_status == LessonStatus.LEAVE and lesson.status != LessonStatus.LEAVE:
+        if changes:
+            raise McpToolError("請假時不能同時修改日期、時間等欄位；請分兩次操作")
+        result = lessons_router.leave_lesson(
+            lesson.id,
+            schemas.LessonLeaveRequest(makeup_date=args.makeup_date, makeup_start_time=args.makeup_start_time),
+            db,
+        )
+        return {
+            "action": "leave_with_makeup",
+            "leave_lesson": lesson_dict(db.get(models.Lesson, result.leave_lesson.id)),
+            "makeup_lesson": lesson_dict(db.get(models.Lesson, result.makeup_lesson.id)),
+        }
+    if has_makeup_args:
+        raise McpToolError("makeup_date／makeup_start_time 只在把套組課改成 leave（請假）時使用")
+
+    new_date = changes.get("date", lesson.date)
+    new_start = changes.get("start_time", lesson.start_time)
+    new_duration = changes.get("duration", lesson.duration)
+    time_changed = (new_date, new_start, new_duration) != (lesson.date, lesson.start_time, lesson.duration)
+    becomes_occupying = new_status in OCCUPYING_STATUSES and lesson.status not in OCCUPYING_STATUSES
+    if new_status in OCCUPYING_STATUSES and (time_changed or becomes_occupying):
+        _ensure_no_overlap(db, new_date, new_start, new_duration, exclude_lesson_id=lesson.id)
+
+    payload = schemas.LessonUpdate(
+        student_id=lesson.student_id,
+        venue_id=changes.get("venue_id", lesson.venue_id),
+        date=new_date,
+        start_time=new_start,
+        duration=new_duration,
+        headcount=changes.get("headcount", lesson.headcount),
+        payment_status=lesson.payment_status,
+        revenue_amount=lesson.revenue_amount,
+        venue_fee_amount=lesson.venue_fee_amount,
+        status=new_status,
+    )
+    updated = lessons_router.update_lesson(lesson.id, payload, db)
+    return {"action": "updated", "lesson": lesson_dict(db.get(models.Lesson, updated.id))}
+
+
+class UpdateBookingStatusArgs(Args):
+    lesson_id: int
+    booking_status: BookingStatus = Field(description="not_booked（未訂）／booked（已訂）／failed（訂場失敗）")
+
+
+@tool(
+    "update_booking_status",
+    "更新訂場狀態",
+    "更新一堂課的場地預訂狀態；改成 booked 時會記下訂場時間。",
+    UpdateBookingStatusArgs,
+    write=True,
+    idempotent=True,
+)
+def update_booking_status(db: Session, args: UpdateBookingStatusArgs):
+    _get(db, models.Lesson, args.lesson_id, "課程")
+    updated = booking.update_booking_status(
+        args.lesson_id, schemas.BookingStatusUpdate(booking_status=args.booking_status), db
+    )
+    return {"lesson": lesson_dict(db.get(models.Lesson, updated.id))}
+
+
+class CreateAdjustmentArgs(Args):
+    lesson_id: int = Field(description="這筆費用掛在哪一堂課（所屬套組由這堂課自動決定）")
+    type: AdjustmentType = Field(
+        description="venue_fee（場地費差額）／venue_change（換場地差額）／headcount_diff（人數差額）／other（其他）"
+    )
+    amount: float = Field(description="金額；負數代表退款或折抵")
+    note: str | None = Field(None, max_length=500)
+
+    @model_validator(mode="after")
+    def non_zero(self):
+        if self.amount == 0:
+            raise ValueError("amount 不能是 0")
+        return self
+
+
+@tool(
+    "create_adjustment",
+    "新增額外費用／差額",
+    "在某一堂課上新增一筆額外費用或差額（例如場地費差額），建立時為未結清；"
+    "之後用 mark_paid（target=adjustment 或 package_settlement）標記結清。",
+    CreateAdjustmentArgs,
+    write=True,
+)
+def create_adjustment(db: Session, args: CreateAdjustmentArgs):
+    created = adjustments.create_adjustment(schemas.AdjustmentCreate(**args.model_dump()), db)
+    return {"adjustment": adjustment_dict(created)}
+
+
+class MarkPaidArgs(Args):
+    target: Literal["package", "lesson", "adjustment", "package_settlement"] = Field(
+        description="package：套組已收款（底下每堂一起）／lesson：單堂課已收款（套組課請改用 package）"
+        "／adjustment：一筆差額已結清／package_settlement：某套組所有未結清差額一次結清"
+    )
+    id: int = Field(description="對應的套組 id、課程 id 或差額 id（package_settlement 填套組 id）")
+
+
+@tool(
+    "mark_paid",
+    "標記已收款",
+    "把套組、單堂課或差額標記為已收款／已結清。只能改成已收，不能改回未收；"
+    "已經是已收的項目不會變動（也不會改掉原本的收款日期）。",
+    MarkPaidArgs,
+    write=True,
+    idempotent=True,
+)
+def mark_paid(db: Session, args: MarkPaidArgs):
+    if args.target == "package":
+        package = _get(db, models.Package, args.id, "套組")
+        if package.payment_status == PaymentStatus.PAID:
+            return {"already_paid": True, "package": packages.get_package(package.id, db)}
+        updated = packages.update_package_payment(
+            package.id, schemas.PackagePaymentUpdate(payment_status=PaymentStatus.PAID), db
+        )
+        return {"already_paid": False, "package": updated}
+
+    if args.target == "lesson":
+        lesson = _get(db, models.Lesson, args.id, "課程")
+        if lesson.package_id is not None:
+            raise McpToolError(
+                f"這堂屬於套組（id={lesson.package_id}），收款狀態跟著套組；請改用 target=package、id={lesson.package_id}"
+            )
+        if lesson.payment_status == PaymentStatus.PAID:
+            return {"already_paid": True, "lesson": lesson_dict(lesson)}
+        lessons_router.update_payment_status(
+            lesson.id, schemas.LessonPaymentUpdate(payment_status=PaymentStatus.PAID), db
+        )
+        return {"already_paid": False, "lesson": lesson_dict(db.get(models.Lesson, lesson.id))}
+
+    if args.target == "adjustment":
+        adjustment = _get(db, models.Adjustment, args.id, "差額紀錄")
+        if adjustment.settled:
+            return {"already_paid": True, "adjustment": adjustment_dict(adjustment)}
+        settled = adjustments.settle_adjustment(adjustment.id, db)
+        return {"already_paid": False, "adjustment": adjustment_dict(settled)}
+
+    # package_settlement
+    _get(db, models.Package, args.id, "套組")
+    result = packages.settle_package(args.id, db)
+    return {"settled_count": len(result.adjustments), "settled": result}

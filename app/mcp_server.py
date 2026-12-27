@@ -94,7 +94,7 @@ def _summarize(data) -> str:
         if isinstance(value, dict):
             for k, v in value.items():
                 if k == "id" and isinstance(v, int):
-                    ids.append(f"{key or 'id'}={v}")
+                    ids.append(f"{key}.id={v}" if key else f"id={v}")
                 else:
                     walk(v, k)
         elif isinstance(value, list):
