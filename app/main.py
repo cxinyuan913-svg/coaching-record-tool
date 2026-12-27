@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.responses import Response
 
 from app import models  # noqa: F401  匯入以註冊 ORM models 到 Base.metadata
-from app import scheduler, web_auth
+from app import mcp_auth, scheduler, web_auth
 from app.database import Base, SessionLocal, engine, ensure_schema_migrations
 from app.routers import (
     adjustments,
@@ -35,6 +35,9 @@ ensure_schema_migrations()
 with SessionLocal() as db:
     seed_price_rules(db)
 
+# MCP 備案用的 Bearer Token 檔：不存在就產生一組（見 app/mcp_auth.py）
+mcp_auth.ensure_api_token_file()
+
 app = FastAPI(title="羽球教練紀錄工具")
 
 # 全站都要登入（登入頁、健康檢查、外部系統介接端點除外，見 app/web_auth.py）
@@ -54,6 +57,9 @@ app.include_router(booking_parser.router)
 app.include_router(venue_travel_times.router)
 app.include_router(slot_search.router)
 app.include_router(settings.router)
+
+# 外部助理（MCP）：OAuth 授權端點與中繼資料
+app.include_router(mcp_auth.router)
 
 # 測試會把 DATABASE_URL 指向暫存資料庫，此時不啟動背景排程，避免跟測試的
 # drop_all/create_all 互相干擾，也避免測試過程真的打出 Discord 通知

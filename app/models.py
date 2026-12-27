@@ -290,3 +290,52 @@ class VenueFeeRate(Base):
     @property
     def weekday_list(self) -> list[int]:
         return [int(d) for d in self.weekdays.split(",") if d != ""]
+
+
+# ---------- MCP 端點（外部助理）用：OAuth 用戶端、token、寫入紀錄（見 app/mcp_auth.py） ----------
+
+
+class McpOAuthClient(Base):
+    """透過 OAuth 動態註冊進來的 MCP 用戶端。revoked 之後底下所有 token 一起失效；
+    跟網頁登入、後台密碼完全獨立，撤銷這裡不影響網頁，改密碼也不影響這裡。"""
+
+    __tablename__ = "mcp_oauth_clients"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client_id: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    client_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    redirect_uris: Mapped[str] = mapped_column(Text, nullable=False)  # JSON 陣列
+    token_endpoint_auth_method: Mapped[str] = mapped_column(String(40), nullable=False)
+    # 只存雜湊；公開用戶端（none）沒有 secret
+    client_secret_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=now_taipei)
+    revoked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+
+class McpOAuthToken(Base):
+    """發給 MCP 用戶端的 access／refresh token，只存 SHA-256 雜湊、不存明文。"""
+
+    __tablename__ = "mcp_oauth_tokens"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)  # access / refresh
+    client_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    scope: Mapped[str] = mapped_column(String(100), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    revoked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=now_taipei)
+
+
+class McpAuditLog(Base):
+    """MCP 寫入工具的操作紀錄：誰（用戶端）、什麼時候、呼叫哪個工具、帶什麼參數、結果。"""
+
+    __tablename__ = "mcp_audit_log"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=now_taipei)
+    client_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    tool: Mapped[str] = mapped_column(String(60), nullable=False)
+    arguments: Mapped[str] = mapped_column(Text, nullable=False)  # JSON
+    ok: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    detail: Mapped[str | None] = mapped_column(Text, nullable=True)

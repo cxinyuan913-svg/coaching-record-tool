@@ -10,6 +10,11 @@ requirements-dev.txt
 *.sqlite3
 booking_api_token.txt
 public_booking_api_token.txt
+mcp_api_token.txt
+admin_password_hash.txt
+session_secret.txt
+bank_info.txt
+anthropic_api_key.txt
 discord_webhook_url.txt
 scheduler_state.json
 .env

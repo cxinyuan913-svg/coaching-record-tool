@@ -43,9 +43,19 @@ _SCRYPT_N, _SCRYPT_R, _SCRYPT_P = 2**14, 8, 1
 
 # 不用登入就能存取的路徑
 # favicon.svg：分頁小圖示，登入頁也要顯示；圖示本身沒有任何資料
-_PUBLIC_PATHS = {"/login.html", "/api/auth/login", "/api/auth/logout", "/api/health", "/static/favicon.svg"}
+_PUBLIC_PATHS = {
+    "/login.html",
+    "/api/auth/login",
+    "/api/auth/logout",
+    "/api/health",
+    "/static/favicon.svg",
+    "/mcp",  # 外部助理的 MCP 端點，用自己的 OAuth／Bearer Token 驗證（見 app/mcp_auth.py）
+    "/mcp/",
+}
 _PUBLIC_PREFIXES = (
     "/api/integrations/",  # 外部系統，用 Bearer Token 驗證（見 app/auth.py）
+    "/oauth/",  # MCP 的 OAuth 授權流程（授權頁自己要求輸入後台密碼）
+    "/.well-known/oauth-",  # OAuth 中繼資料，只有端點網址、沒有任何資料
     "/static/css/",  # 登入頁需要樣式；樣式檔沒有任何資料
 )
 
@@ -138,6 +148,29 @@ def reset_failures() -> None:
     _failures.clear()
 
 
+def attempt_password(request: Request, password: str) -> tuple[int, str] | None:
+    """檢查後台密碼，含輸錯鎖定。正確回 None，否則回 (HTTP 狀態碼, 錯誤訊息)。
+
+    網頁登入跟 MCP 的 OAuth 授權頁共用這一份，兩邊的輸錯次數也算在一起，
+    不會因為多開一個入口就讓猜密碼的次數變成兩倍。
+    """
+    password_hash = load_password_hash()
+    if password_hash is None:
+        return 503, "尚未設定登入密碼：請在專案資料夾執行 python -m app.set_password"
+
+    now = time.time()
+    key = _client_key(request)
+    if len(_recent_failures(key, now)) >= MAX_FAILURES:
+        return 429, "密碼輸錯太多次，請 15 分鐘後再試"
+
+    if not verify_password(password, password_hash):
+        _failures.setdefault(key, []).append(now)
+        return 401, "密碼錯誤"
+
+    _failures.pop(key, None)
+    return None
+
+
 # ---- API ----
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -153,26 +186,13 @@ def _is_https(request: Request) -> bool:
 
 @router.post("/login", status_code=204)
 def login(payload: LoginRequest, request: Request, response: Response):
-    password_hash = load_password_hash()
-    if password_hash is None:
-        raise HTTPException(
-            status_code=503,
-            detail="尚未設定登入密碼：請在專案資料夾執行 python -m app.set_password",
-        )
+    error = attempt_password(request, payload.password)
+    if error is not None:
+        raise HTTPException(status_code=error[0], detail=error[1])
 
-    now = time.time()
-    key = _client_key(request)
-    if len(_recent_failures(key, now)) >= MAX_FAILURES:
-        raise HTTPException(status_code=429, detail="密碼輸錯太多次，請 15 分鐘後再試")
-
-    if not verify_password(payload.password, password_hash):
-        _failures.setdefault(key, []).append(now)
-        raise HTTPException(status_code=401, detail="密碼錯誤")
-
-    _failures.pop(key, None)
     response.set_cookie(
         COOKIE_NAME,
-        make_session_token(password_hash, now),
+        make_session_token(load_password_hash()),
         max_age=SESSION_SECONDS,
         httponly=True,
         secure=_is_https(request),
