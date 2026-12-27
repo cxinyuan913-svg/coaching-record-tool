@@ -4,13 +4,17 @@
 改放專案目錄下不進版控的 bank_info.txt（見 .gitignore），網站登入後才讀得到。
 檔案不存在時回空字串，課程訊息就不附匯款資訊，不會讓頁面壞掉。
 """
+import os
 from pathlib import Path
 
 from fastapi import APIRouter
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
-BANK_INFO_FILE = Path(__file__).resolve().parent.parent.parent / "bank_info.txt"
+# 測試會用環境變數指到暫存檔，不會讀到真實的匯款資訊
+BANK_INFO_FILE = Path(
+    os.environ.get("BANK_INFO_FILE", Path(__file__).resolve().parent.parent.parent / "bank_info.txt")
+)
 
 
 def load_bank_info() -> str:

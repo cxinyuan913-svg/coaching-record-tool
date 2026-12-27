@@ -7,6 +7,7 @@
 就自動產生一組，不用另外設環境變數。
 """
 import hmac
+import os
 import secrets
 from pathlib import Path
 
@@ -14,7 +15,8 @@ from fastapi import Header, HTTPException, Request
 
 from app import web_auth
 
-_TOKEN_DIR = Path(__file__).resolve().parent.parent
+# 測試會用環境變數指到暫存目錄，不會讀到、建立真實的 token 檔
+_TOKEN_DIR = Path(os.environ.get("INTEGRATION_TOKEN_DIR", Path(__file__).resolve().parent.parent))
 
 
 def _load_or_create_token(filename: str) -> str:

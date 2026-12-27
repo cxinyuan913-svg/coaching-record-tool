@@ -16,6 +16,10 @@ os.environ["SCHEDULER_STATE_FILE"] = os.path.join(_tmp_dir, "scheduler_state.jso
 # 登入密碼跟簽章金鑰也指到暫存目錄，不會讀到、蓋掉教練真實的設定
 os.environ["ADMIN_PASSWORD_HASH_FILE"] = os.path.join(_tmp_dir, "admin_password_hash.txt")
 os.environ["SESSION_SECRET_FILE"] = os.path.join(_tmp_dir, "session_secret.txt")
+# 外部系統 token、MCP token、匯款資訊同樣指到暫存目錄，測試不碰任何真實的密鑰檔
+os.environ["INTEGRATION_TOKEN_DIR"] = _tmp_dir
+os.environ["MCP_API_TOKEN_FILE"] = os.path.join(_tmp_dir, "mcp_api_token.txt")
+os.environ["BANK_INFO_FILE"] = os.path.join(_tmp_dir, "bank_info.txt")
 
 TEST_PASSWORD = "test-password-123"
 
