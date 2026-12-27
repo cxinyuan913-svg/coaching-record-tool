@@ -4,7 +4,9 @@ from sqlalchemy.orm import Session
 
 from app import models, schemas
 from app.database import get_db
+from app.messages import build_package_message
 from app.models import LessonStatus, PackageStatus, PaymentStatus
+from app.routers import settings
 from app.package_logic import (
     available_sessions,
     count_booked_sessions,
@@ -207,6 +209,20 @@ def list_package_lessons(package_id: int, db: Session = Depends(get_db)):
         .all()
     )
     return [lesson_to_out(lesson) for lesson in lessons]
+
+
+def package_message_text(db: Session, package_id: int) -> str:
+    """套組頁「課程訊息」全文；網頁與 MCP 工具共用這一份（見 app/messages.py）。"""
+    package = db.get(models.Package, package_id)
+    if package is None:
+        raise HTTPException(status_code=404, detail="套組不存在")
+    lessons = db.query(models.Lesson).filter(models.Lesson.package_id == package_id).all()
+    return build_package_message(package, lessons, settings.load_bank_info())
+
+
+@router.get("/{package_id}/message")
+def get_package_message(package_id: int, db: Session = Depends(get_db)) -> dict:
+    return {"text": package_message_text(db, package_id)}
 
 
 @router.patch("/{package_id}/payment", response_model=schemas.PackageOut)

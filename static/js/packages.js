@@ -4,10 +4,6 @@ const TIER_LABEL = { new: "新生", friend: "朋友", regular: "熟客" };
 const WEEKDAY_LABEL = ["週日", "週一", "週二", "週三", "週四", "週五", "週六"];
 const STATUS_LABEL = { active: "進行中", completed: "已完成", expired: "已過期" };
 
-// 收款訊息附上的匯款資訊：銀行帳號不放進程式碼（repo 會公開），存在伺服器上
-// 不進版控的 bank_info.txt，開啟課程訊息時才向 /api/settings/bank-info 讀取
-let bankInfo = null;
-
 let students = [];
 let venues = [];
 let editingId = null;
@@ -417,7 +413,7 @@ async function handleSettleAll() {
   }
 }
 
-// 課程訊息產生（可直接貼給學生）；chineseNumber 在 common.js（找空檔頁的訊息也用）
+// 日期／時間格式（課程清單用）
 
 function formatDateWithWeekday(dateStr) {
   const d = new Date(dateStr + "T00:00:00");
@@ -432,38 +428,11 @@ function addMinutes(timeStr, minutes) {
   return `${String(rh).padStart(2, "0")}:${String(rm).padStart(2, "0")}`;
 }
 
-function buildLineMessage(pkg, lessons) {
-  const totalHours = (pkg.total_sessions * pkg.session_duration) / 60;
-  const [py, pm, pd] = pkg.purchased_date.split("-").map(Number);
-  const lines = [];
-  lines.push(`付費日期：${py}/${pm}/${pd}（${Math.round(pkg.total_price)}）`);
-  lines.push(`羽球課程${totalHours}小時（場地費以${Math.round(pkg.venue_fee_per_hour)}元記）`);
-  lines.push("");
-  const active = lessons
-    .filter((l) => l.status !== "leave" && l.status !== "cancelled")
-    .slice()
-    .sort((a, b) => (a.date + a.start_time).localeCompare(b.date + b.start_time));
-  active.forEach((lesson, idx) => {
-    const start = lesson.start_time.slice(0, 5);
-    const end = addMinutes(start, lesson.duration);
-    lines.push(
-      `第${chineseNumber(idx + 1)}堂課：${formatDateWithWeekday(lesson.date)}${start}～${end}`
-    );
-  });
-  lines.push("");
-  if (bankInfo) lines.push(bankInfo);
-  return lines.join("\n");
-}
-
+// 課程訊息（可直接貼給學生）：由後端產生（app/messages.py），MCP 工具
+// get_package_message 回傳的是同一份文字；匯款資訊也由後端從 bank_info.txt 附上
 async function openMessageModal(packageId) {
-  if (bankInfo === null) {
-    bankInfo = (await api.get("/api/settings/bank-info")).bank_info;
-  }
-  const [pkg, lessons] = await Promise.all([
-    api.get(`/api/packages/${packageId}`),
-    api.get(`/api/packages/${packageId}/lessons`),
-  ]);
-  document.getElementById("message-text").value = buildLineMessage(pkg, lessons);
+  const { text } = await api.get(`/api/packages/${packageId}/message`);
+  document.getElementById("message-text").value = text;
   document.getElementById("message-modal").classList.add("open");
 }
 
