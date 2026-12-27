@@ -323,6 +323,20 @@ def revenue_stats(db: Session, args: NoArgs):
     }
 
 
+@tool(
+    "calendar_sync_status",
+    "Google 行事曆同步狀態",
+    "後台會自動把今天以後的課程單向同步到教練的 Google 行事曆「羽球課表」（課程一有變動就同步，"
+    "另有定期與每晚對帳），不需要也不可以由助理另外寫入行事曆。這個工具回傳同步模式、"
+    "上次成功時間、寫入失敗等待重試的課程、最近的同步紀錄。",
+    NoArgs,
+)
+def calendar_sync_status(db: Session, args: NoArgs):
+    from app.routers.calendar_sync import sync_status
+
+    return sync_status(db)
+
+
 # ======================= 寫入工具（全部留紀錄、沒有刪除） =======================
 
 

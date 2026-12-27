@@ -162,6 +162,14 @@ def test_status_endpoint_lists_errors_and_runs(client, lesson, monkeypatch):
     assert data["runs"][0]["ok"] is False
 
 
+def test_mcp_calendar_sync_status_tool(client):
+    from tests.conftest import mcp_tool
+
+    data, err = mcp_tool(client, "calendar_sync_status")
+    assert not err, data
+    assert data["mode"] == "off"
+
+
 def test_run_endpoint_queues_manual_run(client, monkeypatch):
     class StubWorker:
         running = True
