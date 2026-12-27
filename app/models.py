@@ -327,6 +327,53 @@ class McpOAuthToken(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=now_taipei)
 
 
+class CalendarEventLink(Base):
+    """課程 ↔ Google 行事曆事件的對應（見 app/calendar_sync/、GOOGLE_CALENDAR.md）。
+
+    一堂課在一本行事曆上最多一筆。lesson_id 刻意不設外鍵：課程刪掉之後，這筆
+    要留到背景同步把事件刪掉才移除。calendar_id 一起記，從測試行事曆切到正式
+    行事曆時，舊的對應自動不再使用。google_event_id 為 NULL 代表第一次建立就
+    失敗、事件還不存在（status=error，等重試）。"""
+
+    __tablename__ = "calendar_event_links"
+    __table_args__ = (UniqueConstraint("calendar_id", "lesson_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    calendar_id: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
+    lesson_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    google_event_id: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    # 最後一次成功寫入 Google 的事件內容雜湊；跟目前應有內容一樣就不用再寫
+    synced_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # 事件目前在 Google 上的開始時間（台灣時間、不帶時區），判斷「過去的事件不動」用
+    event_start: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    status: Mapped[str] = mapped_column(String(10), nullable=False, default="ok")  # ok / error
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    next_retry_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=now_taipei)
+
+
+class CalendarSyncRun(Base):
+    """每次行事曆同步的執行紀錄（只留最近幾百筆），網頁上的同步狀態從這裡讀。"""
+
+    __tablename__ = "calendar_sync_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=now_taipei)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)  # trigger/periodic/nightly/manual/adopt
+    mode: Mapped[str] = mapped_column(String(10), nullable=False)  # dry_run / live
+    deep: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    calendar_id: Mapped[str] = mapped_column(String(200), nullable=False)
+    ok: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    deleted: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    failed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    message: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
 class McpAuditLog(Base):
     """MCP 寫入工具的操作紀錄：誰（用戶端）、什麼時候、呼叫哪個工具、帶什麼參數、結果。"""
 
