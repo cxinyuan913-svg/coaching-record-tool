@@ -55,6 +55,7 @@ docker compose -f docker-compose.cloud.yml exec coaching-record-tool python -m a
 | `get_package_message` | 套組頁「課程訊息」全文，跟網頁一鍵複製的文字完全相同（含匯款資訊） |
 | `find_open_slots` | 找空檔（跟網頁同一套規則，含車程） |
 | `revenue_stats` | 收入統計：本週／本月／今年／總計、逐月、各學生已收未收 |
+| `calendar_sync_status` | Google 行事曆同步狀態（模式、上次成功、失敗的課、最近紀錄）。課程由後台自動同步到「羽球課表」，助理不要另外寫入行事曆（見 `GOOGLE_CALENDAR.md`） |
 
 ### 寫入（全部記到 `mcp_audit_log` 表與伺服器 log）
 

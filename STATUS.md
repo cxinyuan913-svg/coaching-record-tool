@@ -23,7 +23,7 @@
 
 - SQLite 單檔 `coaching.db`，放在 **VPS 主機上的專案目錄**，以 bind mount 掛進容器 `/app/coaching.db`。
 - **重新部署不會掉資料**：資料庫與所有密鑰檔都在主機上，容器重建只換程式。
-- 同樣以 bind mount 掛入、容器重建需保留的檔案：`booking_api_token.txt`、`public_booking_api_token.txt`、`discord_webhook_url.txt`、`scheduler_state.json`、`admin_password_hash.txt`、`session_secret.txt`、`bank_info.txt`、`mcp_api_token.txt`（2026-12 新增，見 `MCP.md`）。
+- 同樣以 bind mount 掛入、容器重建需保留的檔案：`booking_api_token.txt`、`public_booking_api_token.txt`、`discord_webhook_url.txt`、`scheduler_state.json`、`admin_password_hash.txt`、`session_secret.txt`、`bank_info.txt`、`mcp_api_token.txt`（2026-12 新增，見 `MCP.md`）；Google 行事曆同步的服務帳戶金鑰放在 `google/` 資料夾（整個資料夾唯讀掛入，見 `GOOGLE_CALENDAR.md`，`feature/gcal-sync` 分支，尚未部署）。
 - ⚠️ 這些檔案**掛載前必須已存在於主機**，否則 Docker 會當成資料夾建立，導致啟動失敗或寫入錯位置。
 
 ### 備份
@@ -66,7 +66,7 @@ FastAPI 預設的 `/docs`、`/redoc`、`/openapi.json` **未停用**。它們不
 
 ## 3. 資料表
 
-共 **10 張表**（`app/models.py`）。2026-12 另加 MCP 用的 3 張：`mcp_oauth_clients`、`mcp_oauth_tokens`、`mcp_audit_log`（見 `MCP.md`），啟動時 `create_all` 自動建立。
+共 **10 張表**（`app/models.py`）。2026-12 另加 MCP 用的 3 張：`mcp_oauth_clients`、`mcp_oauth_tokens`、`mcp_audit_log`（見 `MCP.md`），以及 Google 行事曆同步用的 2 張：`calendar_event_links`（課程 ↔ 事件對應）、`calendar_sync_runs`（同步紀錄）（見 `GOOGLE_CALENDAR.md`，`feature/gcal-sync` 分支），啟動時 `create_all` 自動建立。
 
 > **筆數說明**：以下筆數取自**本機開發用的 `coaching.db`，最後修改於 2026-09-29**（上雲端當天的快照）。線上正式資料庫在 VPS 上，筆數已不同。要確切數字需在 VPS 上查。
 
@@ -224,6 +224,8 @@ GET `/api/health`（公開，給 Docker HEALTHCHECK）✅
 | 套組即將結束 | 套組最後一堂（排除 cancelled）落在今天～+7 天 | `packages.ending_reminder_sent` 旗標，發過不再發 | ✅ |
 | 逾期未收款／未結算 | 超過 `UNPAID_REMINDER_DAYS`（預設 3 天）的未收款課程、未收款套組、未結清差額，彙整成一則 | `scheduler_state.json` 的 `last_unpaid_reminder_date`，**每天都會再提醒**直到收款 | ✅ |
 
+**Google 行事曆同步**（`app/calendar_sync/`，`feature/gcal-sync` 分支，尚未部署）：另一條 daemon 執行緒 `calendar-sync`，課程變動 commit 後喚醒、每 10 分鐘淺層、每天 03:30 後深層對帳；模式 `CALENDAR_SYNC_MODE` 預設 off；失敗時 Discord 每天最多一則（`scheduler_state.json` 的 `last_calendar_sync_alert_date`）。詳見 `GOOGLE_CALENDAR.md`。
+
 **差額的逾期判定例外**：掛套組的差額等套組剩餘堂數歸零才提醒（不套天數門檻）；沒掛套組的突發收費才用天數門檻。
 
 **Discord**（`app/notifications.py`）：單一 webhook，優先讀環境變數 `DISCORD_WEBHOOK_URL`，否則讀 `discord_webhook_url.txt`；兩者皆無則靜默跳過。送出失敗不拋例外。必帶 `User-Agent` header（否則被 Cloudflare 1010 擋）。
@@ -240,6 +242,7 @@ GET `/api/health`（公開，給 Docker HEALTHCHECK）✅
 | **訂場結果回寫** | 無專用端點。訂場狀態由前端 `PATCH /api/booking/{lesson_id}` 手動標記。外部系統**無法**回寫訂場結果。 | 🚧 |
 | **公開預約網站建課** | `POST /api/integrations/lessons` 已實作：依場館名找場館、檢查教練同時段衝突（409；時段重疊即擋、跨場館、請假／取消不占時段，2026-10 修正，原本只比對相同開始時間）、依姓名+聯絡方式精確比對學生（找不到就新建、tier 預設 new）、依價目表算價、建立 scheduled/unpaid 課程。**尚無任何系統呼叫。** | 🟡 |
 | **LLM 約課訊息解析** | Phase 1/2 完整實作（`app/booking_parser/`：llm_client、matcher、resolver、service、prompts），但**實測同一句話時而判成約課、時而閒聊**，已改為教練自選條件。程式與三張表（venue_areas 仍在用、student_aliases 空、booking_requests 僅 4 筆除錯紀錄）保留，端點無人呼叫。`anthropic` 套件仍在 requirements.txt。 | 🟡 已放棄 |
+| **Google 行事曆「羽球課表」** | 後台單向寫入（服務帳戶，只分享那一本），取代 Grok Bot 每天兩次的同步。`feature/gcal-sync` 分支實作完成，尚未部署，見 `GOOGLE_CALENDAR.md`。 | 🚧 |
 | **找空檔／固定時段排課** | 純函式 `slot_finder.py`、`recurring_finder.py`，不碰 DB、不呼叫 LLM。前端 slots.html 在用。 | ✅ |
 | **Windows 自動啟動** | 已淘汰。`run_server.bat`、`run_server_hidden.vbs` 仍在 repo，但雲端改用 Docker `restart: unless-stopped`（commit 已說明取代 Windows 工作排程器）。根目錄 `docker-compose.yml` 為本機 Windows 用，直接開 8000 port。 | 🟡 殘留檔案 |
 

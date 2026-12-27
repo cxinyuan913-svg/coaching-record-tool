@@ -17,6 +17,7 @@ bank_info.txt
 anthropic_api_key.txt
 discord_webhook_url.txt
 google_service_account.json
+google/
 scheduler_state.json
 .env
 .vscode/

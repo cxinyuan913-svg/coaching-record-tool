@@ -24,7 +24,8 @@ PRODUCTION_CALENDAR_ID = (
 
 MODES = ("off", "dry_run", "live")
 
-_DEFAULT_KEY_FILE = Path(__file__).resolve().parent.parent.parent / "google_service_account.json"
+# 金鑰只放在 VPS 上（docker-compose.cloud.yml 把 ./google 唯讀掛進 /app/google），本機不放
+_DEFAULT_KEY_FILE = Path(__file__).resolve().parent.parent.parent / "google" / "service_account.json"
 
 
 class CalendarConfigError(Exception):

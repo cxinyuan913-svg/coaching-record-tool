@@ -20,3 +20,6 @@ services:
       - ./admin_password_hash.txt:/app/admin_password_hash.txt
       - ./session_secret.txt:/app/session_secret.txt
       - ./bank_info.txt:/app/bank_info.txt
+    environment:
+      # 本機絕對不同步 Google 行事曆（只有雲端 VPS 那份設定可以開）
+      - CALENDAR_SYNC_MODE=off

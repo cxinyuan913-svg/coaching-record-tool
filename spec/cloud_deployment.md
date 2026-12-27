@@ -178,6 +178,15 @@ touch mcp_api_token.txt
 chown 1000:1000 mcp_api_token.txt
 ```
 
+Google 行事曆同步（見 `GOOGLE_CALENDAR.md`）的服務帳戶金鑰放在 `google/` 資料夾，
+整個資料夾唯讀掛進容器；同步模式等設定寫在 `.env`（`CALENDAR_SYNC_MODE`，預設 off）：
+
+```bash
+cd ~/coaching-record-tool
+mkdir -p google   # 把金鑰存成 google/service_account.json
+chown -R 1000:1000 google && chmod 700 google && chmod 600 google/service_account.json
+```
+
 要換密碼時，在 VPS 上執行（不用重開容器，下一次登入就生效，所有裝置
 都要重新登入；MCP 的 OAuth 授權不受影響，要撤銷請用 `python -m app.mcp_admin`）：
 

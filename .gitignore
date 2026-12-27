@@ -17,6 +17,7 @@ admin_password_hash.txt
 session_secret.txt
 bank_info.txt
 google_service_account.json
+google/
 scheduler_state.json
 server.log
 backups/

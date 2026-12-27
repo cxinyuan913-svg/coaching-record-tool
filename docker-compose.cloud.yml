@@ -20,6 +20,17 @@ services:
       - ./bank_info.txt:/app/bank_info.txt
       # MCP 端點（外部助理）的備案 Bearer Token，見 MCP.md；啟動前要先 touch 並 chown 1000:1000
       - ./mcp_api_token.txt:/app/mcp_api_token.txt
+      # Google 行事曆同步的服務帳戶金鑰（見 GOOGLE_CALENDAR.md）。掛整個資料夾、唯讀：
+      # 資料夾不存在時 Docker 只會建一個空資料夾，同步模式 off 時完全不會用到
+      - ./google:/app/google:ro
+    environment:
+      # 行事曆同步模式：off（預設）／dry_run（只讀不寫）／live，寫在 .env
+      - CALENDAR_SYNC_MODE=${CALENDAR_SYNC_MODE:-off}
+      # 要同步到哪一本：不設就是正式的「羽球課表」；演練時設成測試行事曆的 ID
+      - GOOGLE_CALENDAR_ID=${GOOGLE_CALENDAR_ID:-}
+      # 測試行事曆的 ID（只有列在這裡的測試行事曆才准寫入）
+      - GOOGLE_CALENDAR_TEST_ID=${GOOGLE_CALENDAR_TEST_ID:-}
+      - GOOGLE_SERVICE_ACCOUNT_FILE=/app/google/service_account.json
 
   caddy:
     image: caddy:2-alpine
