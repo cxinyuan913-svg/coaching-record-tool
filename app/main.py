@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.responses import Response
 
 from app import models  # noqa: F401  匯入以註冊 ORM models 到 Base.metadata
-from app import mcp_auth, mcp_server, scheduler, web_auth
+from app import calendar_sync, mcp_auth, mcp_server, scheduler, web_auth
 from app.database import Base, SessionLocal, engine, ensure_schema_migrations
 from app.routers import (
     adjustments,
@@ -38,6 +38,10 @@ with SessionLocal() as db:
 # MCP 備案用的 Bearer Token 檔：不存在就產生一組（見 app/mcp_auth.py）
 mcp_auth.ensure_api_token_file()
 
+# Google 行事曆同步：任何經過 SessionLocal 的課程變動，commit 後喚醒背景同步
+# （見 app/calendar_sync/hooks.py）。模式 off 時沒有背景執行緒，喚醒訊號沒人收、無害。
+calendar_sync.register(SessionLocal)
+
 app = FastAPI(title="羽球教練紀錄工具")
 
 # 全站都要登入（登入頁、健康檢查、外部系統介接端點除外，見 app/web_auth.py）
@@ -66,6 +70,8 @@ app.include_router(mcp_server.router)
 # drop_all/create_all 互相干擾，也避免測試過程真的打出 Discord 通知
 if "DATABASE_URL" not in os.environ:
     scheduler.start_scheduler()
+    # 行事曆同步另開一條執行緒；CALENDAR_SYNC_MODE 沒設（預設 off）就不啟動
+    calendar_sync.start_if_enabled()
 
 
 @app.exception_handler(Exception)
