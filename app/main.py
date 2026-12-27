@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.responses import Response
 
 from app import models  # noqa: F401  匯入以註冊 ORM models 到 Base.metadata
-from app import mcp_auth, scheduler, web_auth
+from app import mcp_auth, mcp_server, scheduler, web_auth
 from app.database import Base, SessionLocal, engine, ensure_schema_migrations
 from app.routers import (
     adjustments,
@@ -58,8 +58,9 @@ app.include_router(venue_travel_times.router)
 app.include_router(slot_search.router)
 app.include_router(settings.router)
 
-# 外部助理（MCP）：OAuth 授權端點與中繼資料
+# 外部助理（MCP）：OAuth 授權端點與中繼資料、POST /mcp 端點（見 app/mcp_server.py）
 app.include_router(mcp_auth.router)
+app.include_router(mcp_server.router)
 
 # 測試會把 DATABASE_URL 指向暫存資料庫，此時不啟動背景排程，避免跟測試的
 # drop_all/create_all 互相干擾，也避免測試過程真的打出 Discord 通知

@@ -64,6 +64,32 @@ def create_venue(client: TestClient, name: str = "測試場地") -> dict:
     return res.json()
 
 
+def mcp_headers() -> dict:
+    """用備案 token 檔（暫存目錄裡、app 啟動時自動產生的那一份）打 /mcp。"""
+    from app import mcp_auth
+
+    return {"Authorization": f"Bearer {mcp_auth.API_TOKEN_FILE.read_text(encoding='utf-8').strip()}"}
+
+
+def mcp_rpc(client: TestClient, method: str, params: dict | None = None, headers: dict | None = None) -> dict:
+    body = {"jsonrpc": "2.0", "id": 1, "method": method}
+    if params is not None:
+        body["params"] = params
+    res = client.post("/mcp", json=body, headers=headers or mcp_headers())
+    assert res.status_code == 200, res.text
+    return res.json()
+
+
+def mcp_tool(client: TestClient, name: str, args: dict | None = None, headers: dict | None = None):
+    """呼叫一個 MCP 工具，回傳 (結果, 是否為錯誤)。成功時結果是 structuredContent，錯誤時是訊息文字。"""
+    reply = mcp_rpc(client, "tools/call", {"name": name, "arguments": args or {}}, headers=headers)
+    assert "result" in reply, reply
+    result = reply["result"]
+    if result["isError"]:
+        return result["content"][0]["text"], True
+    return result["structuredContent"], False
+
+
 def create_package(client: TestClient, student_id: int, venue_id: int, session_dates: list[str], **overrides) -> dict:
     payload = {
         "student_id": student_id,
